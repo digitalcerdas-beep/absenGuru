@@ -1,0 +1,516 @@
+const SPREADSHEET_ID = "1ypg6nW5yOzqrPMXUSu58xH_QA8UQ2rkazh8v3SoUHS4";
+
+function getSS() {
+  try {
+    const active = SpreadsheetApp.getActiveSpreadsheet();
+    if (active) return active;
+  } catch (e) {}
+  return SpreadsheetApp.openById(SPREADSHEET_ID);
+}
+
+// Fungsi pengujian jika tombol Run ditekan di editor
+function testDoGet() {
+  Logger.log("doGet aktif untuk Web App. Buka melalui tautan URL deployment.");
+}
+
+function doGet() {
+  const htmlContent = `
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pendataan Siswa & Wali Murid - SIMBK</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: #f0f4f8; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px 10px; }
+    .card { background: #ffffff; width: 100%; max-width: 520px; padding: 26px; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); border-top: 6px solid #2b6cb0; }
+    h2 { margin: 0 0 6px 0; color: #1a365d; text-align: center; font-size: 20px; }
+    p.desc { text-align: center; color: #718096; font-size: 13px; margin-bottom: 20px; }
+    .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #2b6cb0; margin: 18px 0 10px 0; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+    .form-group { margin-bottom: 14px; }
+    .row-2 { display: flex; gap: 10px; }
+    .row-2 .form-group { flex: 1; }
+    label { display: block; font-weight: 600; margin-bottom: 5px; color: #2d3748; font-size: 13px; }
+    select, input[type="text"], input[type="tel"], textarea {
+      width: 100%; padding: 9px 11px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 13px; outline: none; transition: border-color 0.2s;
+    }
+    select:focus, input:focus, textarea:focus { border-color: #3182ce; }
+    input[readonly] { background-color: #edf2f7; color: #4a5568; cursor: default; border-color: #e2e8f0; }
+    select:disabled { background-color: #edf2f7; cursor: not-allowed; }
+    textarea { resize: vertical; min-height: 65px; }
+    button {
+      width: 100%; background-color: #2b6cb0; color: white; border: none; padding: 12px; font-size: 15px; font-weight: 600; border-radius: 6px; cursor: pointer; transition: background-color 0.2s; margin-top: 10px;
+    }
+    button:hover { background-color: #2c5282; }
+    button:disabled { background-color: #a0aec0; cursor: not-allowed; }
+    button.btn-update { background-color: #d69e2e; }
+    button.btn-update:hover { background-color: #b7791f; }
+    #statusMsg { margin-top: 14px; text-align: center; font-size: 13px; padding: 10px; border-radius: 6px; display: none; }
+    .success { background-color: #c6f6d5; color: #22543d; border: 1px solid #9ae6b4; }
+    .error { background-color: #fed7d7; color: #742a2a; border: 1px solid #feb2b2; }
+    .warning-box { background-color: #fefcbf; color: #744210; border: 1px solid #faf089; padding: 10px 12px; border-radius: 6px; font-size: 12px; margin-bottom: 14px; display: none; line-height: 1.4; }
+    .loading { text-align: center; font-size: 13px; color: #718096; padding: 20px; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>Pendataan Siswa & Wali Murid</h2>
+    <p class="desc">Silakan pilih kelas & nama siswa, lalu lengkapi data kontak orang tua/wali.</p>
+
+    <div id="loading" class="loading">Memuat database siswa...</div>
+
+    <form id="mainForm" style="display: none;" onsubmit="handleSubmit(event)">
+      
+      <div class="section-title">1. Data Akademik Siswa</div>
+      
+      <div class="form-group">
+        <label for="kelas">Kelas *</label>
+        <select id="kelas" required onchange="filterSiswa()">
+          <option value="" disabled selected>-- Pilih Kelas --</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="namaSiswa">Nama Siswa *</label>
+        <select id="namaSiswa" required disabled onchange="tampilkanDetailSiswa()">
+          <option value="" disabled selected>-- Pilih Kelas Terlebih Dahulu --</option>
+        </select>
+      </div>
+
+      <div id="notifSudahMengisi" class="warning-box">
+        ⚠️ <b>Informasi:</b> Siswa ini <b>sudah pernah mengisi formulir</b> sebelumnya. Jika ada perubahan nomor WhatsApp atau alamat, silakan perbarui dan klik tombol di bawah.
+      </div>
+
+      <div class="row-2">
+        <div class="form-group">
+          <label for="nisn">NISN</label>
+          <input type="text" id="nisn" placeholder="Otomatis" readonly>
+        </div>
+        <div class="form-group">
+          <label for="jk">Jenis Kelamin (JK)</label>
+          <input type="text" id="jk" placeholder="Otomatis" readonly>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="waliKelas">Wali Kelas</label>
+        <input type="text" id="waliKelas" placeholder="Otomatis" readonly>
+      </div>
+
+      <div class="row-2">
+        <div class="form-group">
+          <label for="waWalas">WA Walas</label>
+          <input type="text" id="waWalas" placeholder="Otomatis" readonly>
+        </div>
+        <div class="form-group">
+          <label for="guruBk">Guru BK</label>
+          <input type="text" id="guruBk" placeholder="Otomatis" readonly>
+        </div>
+      </div>
+
+      <div class="section-title">2. Data Orang Tua / Wali Murid</div>
+
+      <div class="form-group">
+        <label for="waliMurid">Nama Wali Murid / Orang Tua *</label>
+        <input type="text" id="waliMurid" placeholder="Nama Lengkap Ayah / Ibu / Wali" required>
+      </div>
+
+      <div class="form-group">
+        <label for="waOrangTua">WA Orang Tua (Wajib Aktif WA) *</label>
+        <input type="tel" id="waOrangTua" placeholder="08xxxxxxxxxx" required>
+      </div>
+
+      <div class="form-group">
+        <label for="alamat">Alamat Lengkap *</label>
+        <textarea id="alamat" placeholder="Jorong / Jalan, RT/RW, Nagari / Kelurahan" required></textarea>
+      </div>
+
+      <button type="submit" id="btnKirim">Kirim Data</button>
+    </form>
+
+    <div id="statusMsg"></div>
+  </div>
+
+  <script>
+    let databaseMaster = [];
+
+    window.onload = function() {
+      google.script.run
+        .withSuccessHandler(initForm)
+        .withFailureHandler(function(err) {
+          document.getElementById('loading').innerText = "Gagal memuat data: " + err.message;
+        })
+        .getMasterData();
+    };
+
+    function initForm(data) {
+      if (!data || data.length === 0) {
+        document.getElementById('loading').innerText = "Database kosong atau data siswa tidak ditemukan.";
+        return;
+      }
+
+      databaseMaster = data;
+      const kelasSelect = document.getElementById('kelas');
+      const uniqueKelas = [...new Set(data.map(item => item.kelas))].filter(Boolean).sort();
+
+      uniqueKelas.forEach(k => {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = k;
+        kelasSelect.appendChild(opt);
+      });
+
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('mainForm').style.display = 'block';
+    }
+
+    function filterSiswa() {
+      const selectedKelas = document.getElementById('kelas').value;
+      const namaSelect = document.getElementById('namaSiswa');
+      
+      resetFormDetail();
+      namaSelect.innerHTML = '<option value="" disabled selected>-- Pilih Nama Siswa --</option>';
+
+      const filtered = databaseMaster.filter(item => item.kelas === selectedKelas);
+      filtered.sort((a, b) => a.nama.localeCompare(b.nama)).forEach(item => {
+        const opt = document.createElement('option');
+        opt.value = item.nama;
+        opt.textContent = item.nama + (item.sudahMengisi ? " (Sudah Mengisi)" : "");
+        namaSelect.appendChild(opt);
+      });
+
+      namaSelect.disabled = false;
+    }
+
+    function tampilkanDetailSiswa() {
+      const selectedKelas = document.getElementById('kelas').value;
+      const selectedNama = document.getElementById('namaSiswa').value;
+      const notif = document.getElementById('notifSudahMengisi');
+      const btn = document.getElementById('btnKirim');
+
+      const siswa = databaseMaster.find(item => item.kelas === selectedKelas && item.nama === selectedNama);
+      if (siswa) {
+        document.getElementById('nisn').value = siswa.nisn || "-";
+        document.getElementById('jk').value = siswa.jk === 'L' ? 'Laki-laki (L)' : (siswa.jk === 'P' ? 'Perempuan (P)' : siswa.jk || "-");
+        document.getElementById('waliKelas').value = siswa.waliKelas || "-";
+        document.getElementById('waWalas').value = siswa.waWalas || "-";
+        document.getElementById('guruBk').value = siswa.guruBk || "-";
+
+        if (siswa.sudahMengisi) {
+          notif.style.display = 'block';
+          document.getElementById('waliMurid').value = siswa.waliMurid || "";
+          document.getElementById('waOrangTua').value = siswa.waOrangTua || "";
+          document.getElementById('alamat').value = siswa.alamat || "";
+          
+          btn.className = "btn-update";
+          btn.innerText = "Perbarui Data Siswa";
+        } else {
+          notif.style.display = 'none';
+          document.getElementById('waliMurid').value = "";
+          document.getElementById('waOrangTua').value = "";
+          document.getElementById('alamat').value = "";
+          
+          btn.className = "";
+          btn.innerText = "Kirim Data";
+        }
+      }
+    }
+
+    function resetFormDetail() {
+      document.getElementById('nisn').value = "";
+      document.getElementById('jk').value = "";
+      document.getElementById('waliKelas').value = "";
+      document.getElementById('waWalas').value = "";
+      document.getElementById('guruBk').value = "";
+      document.getElementById('waliMurid').value = "";
+      document.getElementById('waOrangTua').value = "";
+      document.getElementById('alamat').value = "";
+      document.getElementById('notifSudahMengisi').style.display = 'none';
+      
+      const btn = document.getElementById('btnKirim');
+      btn.className = "";
+      btn.innerText = "Kirim Data";
+    }
+
+    function handleSubmit(e) {
+      e.preventDefault();
+      const btn = document.getElementById('btnKirim');
+      const msg = document.getElementById('statusMsg');
+
+      btn.disabled = true;
+      btn.innerText = "Menyimpan ke Database...";
+      msg.style.display = "none";
+
+      const payload = {
+        kelas: document.getElementById('kelas').value,
+        nama: document.getElementById('namaSiswa').value,
+        waliMurid: document.getElementById('waliMurid').value,
+        waOrangTua: document.getElementById('waOrangTua').value,
+        alamat: document.getElementById('alamat').value
+      };
+
+      google.script.run
+        .withSuccessHandler(function(res) {
+          btn.disabled = false;
+          btn.innerText = "Kirim Data";
+          btn.className = "";
+          msg.style.display = "block";
+          if (res.success) {
+            msg.className = "success";
+            msg.innerText = res.message;
+            document.getElementById('mainForm').reset();
+            document.getElementById('namaSiswa').disabled = true;
+            resetFormDetail();
+            
+            google.script.run.withSuccessHandler(function(freshData) {
+              databaseMaster = freshData;
+            }).getMasterData();
+          } else {
+            msg.className = "error";
+            msg.innerText = res.message;
+          }
+        })
+        .withFailureHandler(function(err) {
+          btn.disabled = false;
+          btn.innerText = "Kirim Data";
+          msg.style.display = "block";
+          msg.className = "error";
+          msg.innerText = "Error: " + err.message;
+        })
+        .simpanDataForm(payload);
+    }
+  </script>
+</body>
+</html>
+  `;
+  return HtmlService.createHtmlOutput(htmlContent)
+    .setTitle('Pendataan Siswa & Wali Murid - SIMBK')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0');
+}
+
+function getMasterData() {
+  const ss = getSS();
+  
+  let sheetRespon = ss.getSheetByName("Form Respon") || ss.getSheetByName("Form Responses 1");
+  const mapRespon = {};
+  if (sheetRespon && sheetRespon.getDataRange().getLastRow() > 1) {
+    const dataRespon = sheetRespon.getDataRange().getValues();
+    const hRes = dataRespon[0].map(h => String(h).trim().toLowerCase());
+    
+    const idxNamaR = hRes.findIndex(h => h.includes("nama siswa") || h === "nama");
+    const idxKelasR = hRes.findIndex(h => h.includes("kelas") && !h.includes("wali"));
+    const idxOrtuR = hRes.findIndex(h => h.includes("wali murid") || h.includes("orang tua") || h === "walimurid");
+    const idxWAR = hRes.findIndex(h => h.includes("nohp") || h.includes("wa orang tua"));
+    const idxAlamatR = hRes.findIndex(h => h.includes("alamat"));
+
+    for (let r = 1; r < dataRespon.length; r++) {
+      const row = dataRespon[r];
+      const nama = String(idxNamaR !== -1 ? row[idxNamaR] : row[2]).trim().toLowerCase();
+      const kelas = String(idxKelasR !== -1 ? row[idxKelasR] : row[1]).trim().toLowerCase();
+      if (nama) {
+        const key = nama + "_" + kelas;
+        mapRespon[key] = {
+          waliMurid: String(idxOrtuR !== -1 ? row[idxOrtuR] : row[3]).trim(),
+          waOrangTua: String(idxWAR !== -1 ? row[idxWAR] : row[4]).trim(),
+          alamat: String(idxAlamatR !== -1 ? row[idxAlamatR] : row[5]).trim()
+        };
+      }
+    }
+  }
+
+  const sheets = ss.getSheets();
+  const list = [];
+
+  for (let s of sheets) {
+    const sName = s.getName().toLowerCase();
+    if (sName.includes("form respon") || sName.includes("gabungan data")) continue;
+
+    const rawData = s.getDataRange().getValues();
+    if (rawData.length <= 1) continue;
+
+    const headers = rawData[0].map(h => String(h).trim().toLowerCase());
+    const idxNisn = headers.findIndex(h => h.includes('nisn'));
+    const idxNama = headers.findIndex(h => h.includes('nama') && !h.includes('wali') && !h.includes('ortu'));
+    const idxJK = headers.findIndex(h => h === 'jk' || h.includes('kelamin') || h.includes('jenis'));
+    const idxKelas = headers.findIndex(h => h.includes('kelas') && !h.includes('wali') && !h.includes('walas'));
+    const idxWalas = headers.findIndex(h => h.includes('wali kelas') || h.includes('walikelas'));
+    const idxWAWalas = headers.findIndex(h => h.includes('wawalas') || h.includes('hp wali'));
+    const idxGuruBK = headers.findIndex(h => h.includes('bk') || h.includes('guru'));
+    const idxOrtuM = headers.findIndex(h => h.includes('wali murid') || h.includes('orang tua') || h === 'walimurid');
+    const idxWAOrtuM = headers.findIndex(h => h.includes('waorangtua') || h.includes('wa orang tua'));
+    const idxAlamatM = headers.findIndex(h => h.includes('alamat'));
+
+    for (let i = 1; i < rawData.length; i++) {
+      const row = rawData[i];
+      const nama = String(idxNama !== -1 ? row[idxNama] : (row[1] || row[2])).trim();
+      const kelas = String(idxKelas !== -1 ? row[idxKelas] : (row[3] || row[4])).trim();
+
+      if (nama && kelas && !nama.toLowerCase().includes("nama") && nama !== "undefined") {
+        const key = nama.toLowerCase() + "_" + kelas.toLowerCase();
+        const respon = mapRespon[key] || {};
+        
+        const waliMurid = respon.waliMurid || (idxOrtuM !== -1 ? String(row[idxOrtuM] || "").trim() : "");
+        const waOrangTua = respon.waOrangTua || (idxWAOrtuM !== -1 ? String(row[idxWAOrtuM] || "").trim() : "");
+        const alamat = respon.alamat || (idxAlamatM !== -1 ? String(row[idxAlamatM] || "").trim() : "");
+
+        if (!list.some(item => item.nama.toLowerCase() === nama.toLowerCase() && item.kelas.toLowerCase() === kelas.toLowerCase())) {
+          list.push({
+            nisn: String(idxNisn !== -1 ? row[idxNisn] : row[0]).trim(),
+            nama: nama,
+            jk: String(idxJK !== -1 ? row[idxJK] : row[2]).trim(),
+            kelas: kelas,
+            waliKelas: String(idxWalas !== -1 ? row[idxWalas] : row[4]).trim(),
+            waWalas: String(idxWAWalas !== -1 ? row[idxWAWalas] : row[5]).trim(),
+            guruBk: String(idxGuruBK !== -1 ? row[idxGuruBK] : row[6]).trim(),
+            waliMurid: waliMurid,
+            waOrangTua: waOrangTua,
+            alamat: alamat,
+            sudahMengisi: (waliMurid !== "" || waOrangTua !== "" || alamat !== "")
+          });
+        }
+      }
+    }
+    if (list.length > 0) break;
+  }
+
+  return list;
+}
+
+function simpanDataForm(formObj) {
+  try {
+    const ss = getSS();
+    
+    let sheetRespon = ss.getSheetByName("Form Respon");
+    if (!sheetRespon) {
+      sheetRespon = ss.insertSheet("Form Respon");
+      sheetRespon.appendRow(["Timestamp", "Kelas", "Nama Siswa", "Nama Wali Murid / Orang Tua", "NoHP Wali Murid (Wajib Aktif WA)", "Alamat"]);
+    }
+    
+    sheetRespon.appendRow([
+      new Date(),
+      formObj.kelas,
+      formObj.nama,
+      formObj.waliMurid,
+      "'" + formObj.waOrangTua,
+      formObj.alamat
+    ]);
+
+    sinkronkanGabunganDataSiswa();
+
+    return { success: true, message: 'Data berhasil disimpan dan disinkronkan ke Gabungan Data Siswa!' };
+  } catch (err) {
+    return { success: false, message: 'Gagal menyimpan: ' + err.message };
+  }
+}
+
+function sinkronkanGabunganDataSiswa() {
+  const ss = getSS();
+  
+  let sheetMaster = ss.getSheetByName("Database Master") || ss.getSheetByName("Sheet1") || ss.getSheets()[0];
+  let sheetRespon = ss.getSheetByName("Form Respon") || ss.getSheetByName("Form Responses 1");
+
+  let sheetGabungan = ss.getSheetByName("Gabungan Data Siswa");
+  if (!sheetGabungan) {
+    sheetGabungan = ss.insertSheet("Gabungan Data Siswa");
+  }
+
+  const mapRespon = {};
+  if (sheetRespon && sheetRespon.getDataRange().getLastRow() > 1) {
+    const dataRespon = sheetRespon.getDataRange().getValues();
+    const hRes = dataRespon[0].map(h => String(h).trim().toLowerCase());
+
+    const idxNamaRes = hRes.findIndex(h => h.includes("nama siswa") || h === "nama");
+    const idxKelasRes = hRes.findIndex(h => h.includes("kelas") && !h.includes("wali"));
+    const idxOrtuRes = hRes.findIndex(h => h.includes("wali murid") || h.includes("orang tua") || h === "walimurid");
+    const idxWARes = hRes.findIndex(h => h.includes("nohp") || h.includes("wa orang tua"));
+    const idxAlamatRes = hRes.findIndex(h => h.includes("alamat"));
+
+    for (let i = 1; i < dataRespon.length; i++) {
+      const row = dataRespon[i];
+      const nama = String(idxNamaRes !== -1 ? row[idxNamaRes] : row[2]).trim().toLowerCase();
+      const kelas = String(idxKelasRes !== -1 ? row[idxKelasRes] : row[1]).trim().toLowerCase();
+
+      if (nama) {
+        const key = nama + "_" + kelas;
+        mapRespon[key] = {
+          waliMurid: String(idxOrtuRes !== -1 ? row[idxOrtuRes] : row[3]).trim(),
+          waOrangTua: String(idxWARes !== -1 ? row[idxWARes] : row[4]).trim(),
+          alamat: String(idxAlamatRes !== -1 ? row[idxAlamatRes] : row[5]).trim()
+        };
+      }
+    }
+  }
+
+  const rawMaster = sheetMaster.getDataRange().getValues();
+  if (rawMaster.length <= 1) return;
+
+  const hMaster = rawMaster[0].map(h => String(h).trim().toLowerCase());
+  const idxNisn = hMaster.findIndex(h => h.includes("nisn"));
+  const idxNama = hMaster.findIndex(h => h.includes("nama") && !h.includes("wali") && !h.includes("ortu"));
+  const idxJK = hMaster.findIndex(h => h === "jk" || h.includes("kelamin"));
+  const idxKelas = hMaster.findIndex(h => h.includes("kelas") && !h.includes("wali"));
+  const idxWalas = hMaster.findIndex(h => h.includes("wali kelas") || h.includes("walikelas"));
+  const idxWAWalas = hMaster.findIndex(h => h.includes("wawalas") || h.includes("hp wali"));
+  const idxGuruBK = hMaster.findIndex(h => h.includes("guru") || h.includes("bk"));
+  const idxOrtuM = hMaster.findIndex(h => h.includes("wali murid") || h.includes("orang tua") || h === "walimurid");
+  const idxWAOrtuM = hMaster.findIndex(h => h.includes("waorangtua") || h.includes("wa orang tua"));
+  const idxAlamatM = hMaster.findIndex(h => h.includes("alamat"));
+
+  const headerTujuan = [
+    "NISN", "Nama Siswa", "JK", "Kelas", "WaliKelas", 
+    "Nomor HP Wali Kelas", "GuruBK", "Nama Wali Murid / Orang Tua", 
+    "NoHP Wali Murid (Wajib Aktif WA)", "Alamat", "Status", "Poin", "Catatan"
+  ];
+
+  const hasilGabungan = [];
+
+  for (let i = 1; i < rawMaster.length; i++) {
+    const row = rawMaster[i];
+    const namaSiswa = String(idxNama !== -1 ? row[idxNama] : row[1]).trim();
+    const kelasSiswa = String(idxKelas !== -1 ? row[idxKelas] : row[3]).trim();
+
+    if (!namaSiswa || namaSiswa.toLowerCase().includes("nama")) continue;
+
+    const key = namaSiswa.toLowerCase() + "_" + kelasSiswa.toLowerCase();
+    const respon = mapRespon[key] || {};
+
+    const waliMurid = respon.waliMurid || (idxOrtuM !== -1 ? String(row[idxOrtuM]).trim() : "");
+    const waOrangTua = respon.waOrangTua || (idxWAOrtuM !== -1 ? String(row[idxWAOrtuM]).trim() : "");
+    const alamat = respon.alamat || (idxAlamatM !== -1 ? String(row[idxAlamatM]).trim() : "");
+
+    const catatan = (waliMurid || waOrangTua) ? "Data orang tua terisi" : "Belum mengisi form";
+
+    hasilGabungan.push([
+      idxNisn !== -1 ? String(row[idxNisn]).trim() : String(row[0]).trim(),
+      namaSiswa,
+      idxJK !== -1 ? String(row[idxJK]).trim() : String(row[2]).trim(),
+      kelasSiswa,
+      idxWalas !== -1 ? String(row[idxWalas]).trim() : String(row[4]).trim(),
+      idxWAWalas !== -1 ? "'" + String(row[idxWAWalas]).trim() : "'" + String(row[5]).trim(),
+      idxGuruBK !== -1 ? String(row[idxGuruBK]).trim() : String(row[6]).trim(),
+      waliMurid,
+      waOrangTua ? "'" + waOrangTua : "",
+      alamat,
+      "tuntas",
+      0,
+      catatan
+    ]);
+  }
+
+  sheetGabungan.clear();
+  sheetGabungan.appendRow(headerTujuan);
+  sheetGabungan.getRange(1, 1, 1, headerTujuan.length)
+               .setBackground("#1a365d")
+               .setFontColor("#ffffff")
+               .setFontWeight("bold");
+
+  if (hasilGabungan.length > 0) {
+    sheetGabungan.getRange(2, 1, hasilGabungan.length, headerTujuan.length).setValues(hasilGabungan);
+  }
+
+  for (let c = 1; c <= headerTujuan.length; c++) {
+    sheetGabungan.autoResizeColumn(c);
+  }
+}
